@@ -14,7 +14,7 @@
     {
       "name": "resource-raiser",
       "source": "./plugins/resource-raiser",
-      "description": "Answer natural-language questions from connected US government/nonprofit public datasets (nonprofit status, IRS 990 financials, Census, CDC PLACES, Treasury, USASpending, NIH RePORTER, College Scorecard, FEMA) using a local TechSoup/resource-raiser deployment instead of internet research. Detects whether the project has such a deployment, brings its local model stack up if needed, queries it, and calibrates trust in the answer by response shape.",
+      "description": "Answer natural-language questions from connected US government/nonprofit public datasets using a local TechSoup/resource-raiser deployment instead of internet research or training-data recall. Triggers on: nonprofit/501(c)(3) status or EIN questions ('is X a 501(c)(3)', 'what is X's EIN', 'is X in good standing'), IRS Form 990 financials or grants received/made for a named nonprofit, US Census demographics for a named place (poverty rate, median rent, population), CDC PLACES health statistics by place (diabetes rate, obesity rate), US Treasury data (national debt, exchange rates), USASpending federal award/funding questions, NIH RePORTER grant funding, College Scorecard tuition/completion data, FEMA disaster declarations. Only applies if a resource-raiser deployment can actually be found (see step 1) -- otherwise fall back to normal research.",
       "version": "1.0.0"
     },
     {
