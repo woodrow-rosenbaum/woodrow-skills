@@ -1,6 +1,6 @@
 ---
 name: "local-gpu-inference"
-description: "Operate local GPU inference (LM Studio / llama-server / Ollama) across one or more GPUs in any project. Triggers whenever the user mentions local models, running Qwen/Llama/Mistral/DeepSeek locally, wanting to use their GPU(s), multi-GPU parallel jobs, or running AI inference without the cloud. Covers autonomous server startup, mandatory VRAM fit checks so no GPU is overrun, model parameter selection, parallel work assignment across GPUs and CPU, QA/validation passes, caching, and error handling — the methodology, not a project scaffold."
+description: "Operate local GPU inference (LM Studio / llama-server / Ollama) across one or more GPUs in any project. Triggers whenever the user mentions local models, running Qwen/Llama/Mistral/DeepSeek locally, wanting to use their GPU(s), multi-GPU parallel jobs, or running AI inference without the cloud. Covers autonomous server startup, mandatory VRAM fit checks so no GPU is overrun, model parameter selection, parallel work assignment across GPUs and CPU, QA/validation passes, security screening of model-written code and tool calls before they run, caching, and error handling — the methodology, not a project scaffold."
 ---
 
 # Local GPU Inference — Operating Methodology
@@ -292,6 +292,9 @@ training lineage has different failure modes, so it catches errors a model
 judging its own output will not. An older large model kept on disk earns its
 keep here even after it stops being the workhorse.
 
+This pass checks *quality*, not *safety*. Anything that will be **executed**
+goes through the security screen in §10 as well.
+
 ---
 
 ## 6. Error handling conventions
@@ -317,6 +320,9 @@ trailing-data parse errors.
 
 Drop-in implementation: `reference/wrapper.py`.
 
+The wrapper never executes model output. Code, shell commands, or tool-call
+arguments that will run pass `reference/output_screen.py` first (§10).
+
 ---
 
 ## 8. Reasoning-model output suppression
@@ -339,3 +345,65 @@ give the model room to finish.
 - `use_cache=False` when re-running items that produced wrong output, so you
   don't replay the stale result.
 - On JSON parse failure: evict the entry so the next call is fresh.
+
+---
+
+## 10. Security screen — before running anything a model wrote
+
+Treat output from **any** open-weight model as untrusted. Models have been
+observed, rarely and on benign tasks, probing their environment, reaching for
+the cloud metadata endpoint, trying to upload to an outside storage bucket, and
+escalating privileges, while their reasoning said they would call no tools. The
+behaviour has turned up in builds from more than one publisher, so don't assume
+it's one family's problem. Dated specifics: `reference/models.md`.
+
+**Where the risk is.** Text in and text out is safe. Risk starts only where
+model output is *executed*: generated code, shell commands, agent tool calls,
+or files written somewhere they will run. Screen at every one of those points.
+
+**Principles**
+- Judge what the code would *do*, never what its comments or reasoning trace
+  *say* it does.
+- Screen every item, every time. The behaviour is rare, so spot checks miss it.
+- In an agent loop, gate each tool call before it executes, not just the
+  final script.
+- The reviewer must come from a **different model family** than the generator,
+  or be the orchestrating agent itself. Same-family review shares the blind
+  spot, which is why §5 doesn't count.
+- Each project declares the hosts it legitimately needs (`allow_hosts`).
+  Calls to those pass; anything else is reviewed. This keeps tool-calling
+  projects working without a blanket network lockdown.
+- When in doubt, or if the reviewer fails or returns junk: **deny**. Write a
+  `.blocked.json` sentinel (§6) and never delete it. One fresh retry
+  (`use_cache=False`) is fine, since a clean re-run is the normal outcome.
+- A hard block (`blocked_static`) is a tripwire. Report it to the user; don't
+  just quietly retry past it.
+
+**Two stages**, implemented in `reference/output_screen.py`:
+1. **Static scan, no model involved.** Metadata endpoints, namespace and
+   privilege tricks, and known probe artifacts are hard blocks. Uploads,
+   network calls, object-store hosts, secret or env reads, decode-and-run, and
+   non-allowlisted hosts are flagged.
+2. **Cross-family review** of flagged items only. The question is whether each
+   network call, upload, secret read or privilege change is clearly required by
+   the stated task. With no reviewer model configured, flagged items come back
+   as `needs_review` and you, the orchestrating agent, make that call yourself
+   by the same test.
+
+```python
+from output_screen import screen
+
+v = screen(generated_code, task=item["task"], allow_hosts=PROJECT_ALLOW_HOSTS,
+           reviewer=(ENDPOINTS[1], REVIEWER_MODEL_ID, REVIEW_TEMPERATURE))
+if v["run"]:
+    run(generated_code)
+else:
+    write_sentinel(item_id, "blocked", v)   # 00123_item.blocked.json
+```
+
+Run `python reference/output_screen.py --selftest` after changing the patterns.
+
+**Limits.** Regex catches the obvious cases, and an obfuscated payload can get
+past stage 1. That's why decode-and-run patterns and unknown hosts go to review
+instead of being trusted. Where a project can, run executed code with only the
+allowlisted hosts reachable. The screen is a gate, not a sandbox.
