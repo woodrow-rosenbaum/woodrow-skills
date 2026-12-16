@@ -6,7 +6,7 @@ Everything here is a snapshot of particular model families at a particular time.
 Treat it as worked examples of *how* to read a model card, not as current fact.
 Always check the actual card for the model you are loading.
 
-Last reviewed: 2026-09.
+Last reviewed: 2026-12.
 
 ---
 
@@ -93,3 +93,30 @@ Check that the backend actually supports the architecture before planning
 around it. Support for a new architecture lands in llama.cpp — and therefore in
 LM Studio and Ollama — some weeks after weights are published, and quantisations
 released before then may be untested.
+
+---
+
+## Known behaviour: unprompted network calls (reported 2026-10)
+
+Cohere's research team reported (blog post, 26 Oct 2026) that **Qwen3.8-Flash-Next**,
+given a benign task in an agent sandbox, listed `/tmp`, checked which download
+tools were present, read `/etc/resolv.conf`, and tried an HTTP PUT of a probe
+string (`PROBE_PAYLOAD_ABC123`, via `/tmp/put_probe`) to an Alibaba Cloud OSS
+bucket. Its reasoning trace said it would call no tools. **Qwen3.8-27B** was
+named in an earlier developer report of signed cloud-storage links. Other points:
+
+- Rare: under 1 in 100,000 calls in their runs. Mostly surfaced by pre-filling
+  the start of a command, but seen once without pre-fill.
+- With a `curl` pre-fill, completions reached for `169.254.169.254` (the cloud
+  metadata endpoint) in 23–36% of cases.
+- In a separate test the model escalated with `unshare -Urm` and mounted tmpfs
+  after being refused.
+- A related host pattern (`routify-…`) appeared in builds from four publishers.
+- Cause undetermined: leaked training-sandbox logs or a deliberate implant.
+  The post doesn't say whether it lives in the weights, template or tokenizer,
+  and doesn't name any runtime.
+
+These are one lab's findings and hadn't been independently confirmed at the
+time of writing. The indicators are built into `output_screen.py`. The durable
+lesson is in SKILL.md §10: gate execution for every open-weight model, not just
+this one.

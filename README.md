@@ -13,10 +13,31 @@ It teaches Claude to start the inference servers itself and wait until they're
 healthy, choose sampling parameters from the model's own card rather than a
 lookup table, split genuinely independent work across GPUs so both cards run at
 once, validate output with a second pass on a second card, cache by prompt hash,
-and fail one item at a time instead of losing a long run.
+fail one item at a time instead of losing a long run, and screen anything a
+model wrote before it runs.
 
 It's methodology, not a project scaffold — it applies to whatever you're
 building rather than generating one.
+
+### Security screen (v1.1)
+
+Open-weight models have been seen, rarely and on harmless tasks, probing their
+environment and trying to upload to outside servers, while their reasoning
+claimed they weren't calling any tools. Cohere reported this in October 2026,
+and the pattern turned up in builds from more than one publisher. So the skill
+treats any code, shell command or tool call a local model writes as untrusted
+until it passes `reference/output_screen.py`:
+
+1. **Static scan, no model involved.** Hard-blocks cloud metadata addresses,
+   namespace/privilege tricks and known probe markers. Flags uploads, unknown
+   hosts, secret reads and decode-and-run code.
+2. **Cross-family review.** Flagged items go to a model from a *different*
+   family, or to Claude if none is configured. The reviewer judges whether each
+   outbound call is actually needed for the task. Anything in doubt is denied.
+
+Each project lists the hosts it legitimately calls, and those pass without
+review, so tool-calling projects keep working without a network lockdown. Run
+`python reference/output_screen.py --selftest` to check the patterns.
 
 ### Install
 
@@ -71,7 +92,9 @@ plugins/local-inference/
     └── reference/
         ├── models.md         model-specific facts; dated, expected to go stale
         ├── launchers.md      per-backend launcher templates
-        └── wrapper.py        drop-in inference wrapper
+        ├── wrapper.py        drop-in inference wrapper
+        ├── output_screen.py  security gate for model-written code and tool calls
+        └── fit_check.py      VRAM fit check before loading
 ```
 
 The split is deliberate. `SKILL.md` holds what stays true; `reference/models.md`
